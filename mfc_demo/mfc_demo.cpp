@@ -34,6 +34,8 @@ struct Fruit {
 struct GameConfig {
     int totalFruits;
     int spawnInterval;
+    int minSize;
+    int maxSize;
 };
 
 struct TrackPoint {
@@ -57,7 +59,7 @@ struct GameState {
 HINSTANCE hInst;
 WCHAR szTitle[MAX_LOADSTRING];
 WCHAR szWindowClass[MAX_LOADSTRING];
-GameState g_gameState = { false, 0, 0, 0, {}, {}, {10, 1000}, {-1, -1}, false, 0 };
+GameState g_gameState = { false, 0, 0, 0, {}, {}, {10, 1000, 30, 80}, {-1, -1}, false, 0 };
 
 ATOM MyRegisterClass(HINSTANCE hInstance);
 BOOL InitInstance(HINSTANCE, int);
@@ -292,7 +294,10 @@ void SpawnFruit(HWND hWnd)
 
     Fruit fruit;
     fruit.name = g_fruitNames[rand() % g_fruitCount];
-    fruit.size = 50;
+    int minSize = g_gameState.config.minSize;
+    int maxSize = g_gameState.config.maxSize;
+    if (minSize >= maxSize) maxSize = minSize + 1;
+    fruit.size = minSize + (rand() % (maxSize - minSize));
     fruit.x = (float)(rand() % (clientWidth - 100) + 50);
     fruit.y = (float)clientHeight;
     fruit.vx = (float)((rand() % 100) - 50) * 0.05f;
@@ -636,6 +641,10 @@ INT_PTR CALLBACK ConfigDlgProc(HWND hDlg, UINT message, WPARAM wParam, LPARAM lP
         SetDlgItemTextW(hDlg, IDC_EDIT_FRUITCOUNT, buffer);
         swprintf_s(buffer, L"%d", g_gameState.config.spawnInterval);
         SetDlgItemTextW(hDlg, IDC_EDIT_FREQUENCY, buffer);
+        swprintf_s(buffer, L"%d", g_gameState.config.minSize);
+        SetDlgItemTextW(hDlg, IDC_EDIT_MINSIZE, buffer);
+        swprintf_s(buffer, L"%d", g_gameState.config.maxSize);
+        SetDlgItemTextW(hDlg, IDC_EDIT_MAXSIZE, buffer);
         return (INT_PTR)TRUE;
     }
 
@@ -655,6 +664,23 @@ INT_PTR CALLBACK ConfigDlgProc(HWND hDlg, UINT message, WPARAM wParam, LPARAM lP
             if (freq < 300) freq = 300;
             if (freq > 5000) freq = 5000;
             g_gameState.config.spawnInterval = freq;
+
+            GetDlgItemTextW(hDlg, IDC_EDIT_MINSIZE, buffer, 32);
+            int minSize = _wtoi(buffer);
+            GetDlgItemTextW(hDlg, IDC_EDIT_MAXSIZE, buffer, 32);
+            int maxSize = _wtoi(buffer);
+
+            if (minSize < 20) minSize = 20;
+            if (maxSize > 150) maxSize = 150;
+            if (minSize > maxSize)
+            {
+                int temp = minSize;
+                minSize = maxSize;
+                maxSize = temp;
+            }
+
+            g_gameState.config.minSize = minSize;
+            g_gameState.config.maxSize = maxSize;
 
             EndDialog(hDlg, IDOK);
             return (INT_PTR)TRUE;
