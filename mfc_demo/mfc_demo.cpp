@@ -36,12 +36,18 @@ struct GameConfig {
     int spawnInterval;
 };
 
+struct TrackPoint {
+    POINT pos;
+    DWORD timestamp;
+};
+
 struct GameState {
     bool isRunning;
     int cutCount;
     int pendingCount;
     int spawnedCount;
     std::vector<Fruit> fruits;
+    std::vector<TrackPoint> trackPoints;
     GameConfig config;
     POINT lastMousePos;
     bool isMouseDown;
@@ -51,7 +57,7 @@ struct GameState {
 HINSTANCE hInst;
 WCHAR szTitle[MAX_LOADSTRING];
 WCHAR szWindowClass[MAX_LOADSTRING];
-GameState g_gameState = { false, 0, 0, 0, {}, {10, 1000}, {-1, -1}, false, 0 };
+GameState g_gameState = { false, 0, 0, 0, {}, {}, {10, 1000}, {-1, -1}, false, 0 };
 
 ATOM MyRegisterClass(HINSTANCE hInstance);
 BOOL InitInstance(HINSTANCE, int);
@@ -67,6 +73,9 @@ void UpdateFruits(HWND hWnd);
 void CheckSlice(HWND hWnd, POINT currentPos);
 void DrawGame(HWND hWnd, HDC hdc);
 void DrawStatus(HWND hWnd, HDC hdc);
+void DrawTrack(HWND hWnd, HDC hdc);
+void AddTrackPoint(POINT pt);
+void CleanupOldTrackPoints();
 COLORREF GetRandomFruitColor();
 
 int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
@@ -149,9 +158,83 @@ void InitGameState()
     g_gameState.pendingCount = 0;
     g_gameState.spawnedCount = 0;
     g_gameState.fruits.clear();
+    g_gameState.trackPoints.clear();
     g_gameState.lastMousePos = { -1, -1 };
     g_gameState.isMouseDown = false;
     g_gameState.lastSpawnTime = 0;
+}
+
+void AddTrackPoint(POINT pt)
+{
+    TrackPoint tp;
+    tp.pos = pt;
+    tp.timestamp = GetTickCount();
+    g_gameState.trackPoints.push_back(tp);
+}
+
+void CleanupOldTrackPoints()
+{
+    DWORD currentTime = GetTickCount();
+    while (!g_gameState.trackPoints.empty())
+    {
+        if (currentTime - g_gameState.trackPoints[0].timestamp > 1000)
+        {
+            g_gameState.trackPoints.erase(g_gameState.trackPoints.begin());
+        }
+        else
+        {
+            break;
+        }
+    }
+}
+
+void DrawTrack(HWND hWnd, HDC hdc)
+{
+    if (g_gameState.trackPoints.size() < 2)
+        return;
+
+    CleanupOldTrackPoints();
+
+    if (g_gameState.trackPoints.size() < 2)
+        return;
+
+    HPEN hPen = CreatePen(PS_SOLID, 3, RGB(255, 100, 100));
+    HPEN hOldPen = (HPEN)SelectObject(hdc, hPen);
+
+    DWORD currentTime = GetTickCount();
+
+    for (size_t i = 1; i < g_gameState.trackPoints.size(); i++)
+    {
+        TrackPoint& tp1 = g_gameState.trackPoints[i - 1];
+        TrackPoint& tp2 = g_gameState.trackPoints[i];
+
+        int alpha1 = (int)(255 * (1.0f - (float)(currentTime - tp1.timestamp) / 1000.0f));
+        int alpha2 = (int)(255 * (1.0f - (float)(currentTime - tp2.timestamp) / 1000.0f));
+
+        if (alpha1 < 0) alpha1 = 0;
+        if (alpha2 < 0) alpha2 = 0;
+
+        int avgAlpha = (alpha1 + alpha2) / 2;
+        if (avgAlpha < 30) continue;
+
+        COLORREF lineColor = RGB(
+            (255 * avgAlpha) / 255,
+            (100 * avgAlpha) / 255,
+            (100 * avgAlpha) / 255
+        );
+
+        HPEN hTempPen = CreatePen(PS_SOLID, 3, lineColor);
+        HPEN hOldTempPen = (HPEN)SelectObject(hdc, hTempPen);
+
+        MoveToEx(hdc, tp1.pos.x, tp1.pos.y, nullptr);
+        LineTo(hdc, tp2.pos.x, tp2.pos.y);
+
+        SelectObject(hdc, hOldTempPen);
+        DeleteObject(hTempPen);
+    }
+
+    SelectObject(hdc, hOldPen);
+    DeleteObject(hPen);
 }
 
 void StartGame(HWND hWnd)
@@ -481,17 +564,26 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
         g_gameState.isMouseDown = true;
         g_gameState.lastMousePos.x = LOWORD(lParam);
         g_gameState.lastMousePos.y = HIWORD(lParam);
+        POINT pt;
+        pt.x = LOWORD(lParam);
+        pt.y = HIWORD(lParam);
+        AddTrackPoint(pt);
     }
     break;
 
     case WM_MOUSEMOVE:
     {
+        POINT currentPos;
+        currentPos.x = LOWORD(lParam);
+        currentPos.y = HIWORD(lParam);
+
+        if (g_gameState.isMouseDown)
+        {
+            AddTrackPoint(currentPos);
+        }
+
         if (g_gameState.isMouseDown && g_gameState.isRunning)
         {
-            POINT currentPos;
-            currentPos.x = LOWORD(lParam);
-            currentPos.y = HIWORD(lParam);
-
             CheckSlice(hWnd, currentPos);
             g_gameState.lastMousePos = currentPos;
         }
@@ -511,6 +603,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
         HDC hdc = BeginPaint(hWnd, &ps);
 
         DrawGame(hWnd, hdc);
+        DrawTrack(hWnd, hdc);
         DrawStatus(hWnd, hdc);
 
         EndPaint(hWnd, &ps);
